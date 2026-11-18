@@ -4,6 +4,14 @@ Each version is saved in git with a name (v1, v2, ...). To go back to an earlier
 version, ask for it by name, for example "go back to v4". The app shows its
 version number at the bottom of the start screen.
 
+## v35 — quick leans before the prayer do not start it
+- When the takbeer is not seen, the prayer still starts by itself on a ruku
+  and a sujood, but only if the ruku and the rise after it take at least
+  2.5 seconds together. Before, two quick leans while fixing the phone could
+  start the prayer before it began.
+- In the replays with the takbeer left out, two prayers that started a
+  little early now start at the right bow, with no extra bow counted.
+
 ## v34 — a quick rise from ruku with the hands raised
 - Coming up from ruku with both hands raised now ends the ruku even when the
   rise is quick and the face still looks a little close, as long as the

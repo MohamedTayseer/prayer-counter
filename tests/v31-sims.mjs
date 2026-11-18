@@ -2,7 +2,7 @@
 // 1. Up from the ruku with both hands raised while the face still looks close, upright only a moment,
 //    then the sujood (Maghrib): the ruku and the sujood must stay two bows.
 // 2. The takbeer not seen (Dhuhr): a ruku and a sujood while waiting start the prayer, both counted;
-//    one lean, or a long one, while waiting starts nothing.
+//    one lean, or a long one, while waiting starts nothing; nor do quick leans (v35, 18 Nov).
 import fs from "node:fs";
 import path from "node:path";
 import http from "node:http";
@@ -89,5 +89,14 @@ try {
     return { mode: __pc.state().mode, ptr: __pc.state().ptr };
   })()`));
   want("the takbeer seen: as before (sujood 1, step 3)", r4.mode === "pray" && r4.ptr === 3, JSON.stringify(r4));
+
+  // (v35) 18 Nov, Dhuhr: adjusting the phone before the prayer - quick leans (1.5 s, up 0.8 s, 1.6 s,
+  // up 0.8 s, a long one) are not a ruku and a sujood: still waiting
+  const r5 = await run(new Function(`return (async () => { ${H}
+    begin("dhuhr"); await new Promise((r) => setTimeout(r, 30));
+    up(4000); up(9000); bow(1500); up(800); bow(1600); up(800); bow(3300);
+    return { mode: __pc.state().mode, ev: __pc.camera ? __pc.camera.events().join("; ") : "" };
+  })()`));
+  want("waiting: quick leans while fixing the phone start nothing", r5.mode === "takbeer", JSON.stringify(r5));
 } finally { await browser.close(); server.close(); }
 process.exitCode = failed ? 1 : 0;

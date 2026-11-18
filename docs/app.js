@@ -20,12 +20,12 @@
 // person really sits down. A small face with the whole body in the picture = the body tool.
 
 // Version of this app (shown on the start screen; see CHANGELOG.md).
-const APP_VERSION = 34;
+const APP_VERSION = 35;
 
-import { buildSteps, alignPrayer, timeline, COST } from "./align.js?v=60";
-import { prayerTimes } from "./prayertimes.js?v=60";
-import { qiblaBearing, facing, turnBy } from "./qibla.js?v=60";
-import { dbxConnected, dbxWaiting, dbxConnectUrl, dbxFinishConnect, dbxDisconnect, dbxQueue, dbxFlush, dbxReturn } from "./dropbox.js?v=60";
+import { buildSteps, alignPrayer, timeline, COST } from "./align.js?v=61";
+import { prayerTimes } from "./prayertimes.js?v=61";
+import { qiblaBearing, facing, turnBy } from "./qibla.js?v=61";
+import { dbxConnected, dbxWaiting, dbxConnectUrl, dbxFinishConnect, dbxDisconnect, dbxQueue, dbxFlush, dbxReturn } from "./dropbox.js?v=61";
 
 const MP_VERSION = "0.10.14";
 const MP_BUNDLE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/vision_bundle.mjs`;
@@ -1230,6 +1230,11 @@ const WAIT_BOW_MS = 900;       // a bow while waiting: at least this long (and a
 const WAIT_BOW_MAX_MS = 8000;
 const WAIT_RISE_MS = 6000;     // the second bow within this long of the first one's end
 const WAIT_SETTLED_MS = 1500;  // the upright face known this long before the first bow
+// (v35) From the first bow's start to the second's at least this long: a ruku and the rise after it.
+// 18 Nov, Dhuhr: adjusting the phone before the prayer, a 1.5 s lean, up 0.8 s and another lean started
+// the prayer by itself. In the replays of every real prayer with the takbeer left out, a ruku and its
+// rise took 2.6 s or more (most 3.5-4.5 s); the two that started sooner (1.5 and 1.9 s) were early.
+const WAIT_PAIR_MS = 2500;
 const wb = { ref: null, since: 0, hist: [], cur: null, last: null };
 function waitWatch(w, t) {
   if (!isAuto() || body.use || settings.place === "lap") return;
@@ -1267,7 +1272,7 @@ function waitWatch(w, t) {
     }
   }
   const a = wb.last;
-  if (a && b !== a && t - b.s >= WAIT_BOW_MS && b.s - a.e <= WAIT_RISE_MS && b.s - a.e >= 200) lateStart(a, b, t);
+  if (a && b !== a && t - b.s >= WAIT_BOW_MS && b.s - a.e <= WAIT_RISE_MS && b.s - a.e >= 200 && b.s - a.s >= WAIT_PAIR_MS) lateStart(a, b, t);
 }
 function lateStart(a, b, t) {
   const r = wb.ref;
