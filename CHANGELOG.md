@@ -4,6 +4,13 @@ Each version is saved in git with a name (v1, v2, ...). To go back to an earlier
 version, ask for it by name, for example "go back to v4". The app shows its
 version number at the bottom of the start screen.
 
+## v36 — a quick salam, and looking away while waiting
+- A very quick turn to the right at the salam, seen by the camera for only
+  a moment, now counts as the first turn. Before, the prayer did not end at
+  the salam and had to be ended with the button.
+- While waiting for the takbeer, leaning with the head turned far to the
+  side no longer starts the prayer by itself.
+
 ## v35 — quick leans before the prayer do not start it
 - When the takbeer is not seen, the prayer still starts by itself on a ruku
   and a sujood, but only if the ruku and the rise after it take at least

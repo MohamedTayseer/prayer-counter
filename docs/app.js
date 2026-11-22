@@ -20,12 +20,12 @@
 // person really sits down. A small face with the whole body in the picture = the body tool.
 
 // Version of this app (shown on the start screen; see CHANGELOG.md).
-const APP_VERSION = 35;
+const APP_VERSION = 36;
 
-import { buildSteps, alignPrayer, timeline, COST } from "./align.js?v=61";
-import { prayerTimes } from "./prayertimes.js?v=61";
-import { qiblaBearing, facing, turnBy } from "./qibla.js?v=61";
-import { dbxConnected, dbxWaiting, dbxConnectUrl, dbxFinishConnect, dbxDisconnect, dbxQueue, dbxFlush, dbxReturn } from "./dropbox.js?v=61";
+import { buildSteps, alignPrayer, timeline, COST } from "./align.js?v=62";
+import { prayerTimes } from "./prayertimes.js?v=62";
+import { qiblaBearing, facing, turnBy } from "./qibla.js?v=62";
+import { dbxConnected, dbxWaiting, dbxConnectUrl, dbxFinishConnect, dbxDisconnect, dbxQueue, dbxFlush, dbxReturn } from "./dropbox.js?v=62";
 
 const MP_VERSION = "0.10.14";
 const MP_BUNDLE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/vision_bundle.mjs`;
@@ -95,6 +95,8 @@ const SALAM_FULL = 0.28;     // looking to the side in the last sitting: 0.1-0.4
 const SALAM_LOST2_MS = 250;  // after the first turn, the face lost this long (back from that turn) = the second
                              // (6 Nov, Asr: the face tool lost the face turned left; the turn never showed)
 const SALAM_ONE_MS = 2000;   // after a full right turn, facing the phone again this long = the left one was missed
+const SALAM_QUICK = 0.5;     // (v36) a right turn this far counts as the first turn even if seen in one frame only
+const SALAM_QUICK_MAX = 1.0; // ...but not beyond this (the face tool's odd frames: 1.5-2.3)
 const HANDS_ARM_MS = 3000;   // raised hands are only watched 3 s into the middle tashahhud
 const HANDS_HOLD_MS = 250;   // hands must stay up this long
 const RUKU_SOON_MS = 6000;   // after the takbeer before ruku, a smaller bow counts for this long
@@ -1235,6 +1237,12 @@ const WAIT_SETTLED_MS = 1500;  // the upright face known this long before the fi
 // the prayer by itself. In the replays of every real prayer with the takbeer left out, a ruku and its
 // rise took 2.6 s or more (most 3.5-4.5 s); the two that started sooner (1.5 and 1.9 s) were early.
 const WAIT_PAIR_MS = 2500;
+// (v36) 21 Nov, Isha: after 2 minutes of waiting, looking far to the side (head turn 1.2-9, the face at
+// the edge of the picture) made two "bows" that started the prayer. A bow with the face turned this far
+// most of the time is not a ruku or a sujood (his are 0.0-0.3; one or two odd frames of the face tool
+// in a real ruku can be 1.3-1.8, so not the odd frame).
+const WAIT_TURN_MAX = 0.6;
+const WAIT_AWAY_SHARE = 0.5;
 const wb = { ref: null, since: 0, hist: [], cur: null, last: null };
 function waitWatch(w, t) {
   if (!isAuto() || body.use || settings.place === "lap") return;
@@ -1256,23 +1264,25 @@ function waitWatch(w, t) {
   if (!r) return;
   const lean = Math.max(0, (ema / r.w - 1) / (settings.sens - 1)) + Math.max(0, (p.cy - r.cy) / r.h) / DOWN_FACES;
   if (!wb.cur || wb.cur.e != null) {
-    if (lean >= 1) wb.cur = { s: t, e: null, upSince: 0 };
+    if (lean >= 1) wb.cur = { s: t, e: null, upSince: 0, n: 1, nAway: Math.abs(det.lastYaw) > WAIT_TURN_MAX ? 1 : 0, away: false };
     return;
   }
   const b = wb.cur;
+  b.n++; if (Math.abs(det.lastYaw) > WAIT_TURN_MAX) b.nAway++;
+  b.away = b.nAway >= WAIT_AWAY_SHARE * b.n;
   if (lean >= 1) b.upSince = 0;
   else if (lean < 0.5) {
     if (!b.upSince) b.upSince = t;
     else if (t - b.upSince >= 300) {
       b.e = b.upSince;
       const len = b.e - b.s;
-      if (len >= WAIT_BOW_MS && len <= WAIT_BOW_MAX_MS && b.s - wb.since >= WAIT_SETTLED_MS) wb.last = b;
-      else if (len > WAIT_BOW_MAX_MS) wb.last = null;
+      if (len >= WAIT_BOW_MS && len <= WAIT_BOW_MAX_MS && b.s - wb.since >= WAIT_SETTLED_MS && !b.away) wb.last = b;
+      else if (len > WAIT_BOW_MAX_MS || b.away) wb.last = null;
       return;
     }
   }
   const a = wb.last;
-  if (a && b !== a && t - b.s >= WAIT_BOW_MS && b.s - a.e <= WAIT_RISE_MS && b.s - a.e >= 200 && b.s - a.s >= WAIT_PAIR_MS) lateStart(a, b, t);
+  if (a && b !== a && !b.away && t - b.s >= WAIT_BOW_MS && b.s - a.e <= WAIT_RISE_MS && b.s - a.e >= 200 && b.s - a.s >= WAIT_PAIR_MS) lateStart(a, b, t);
 }
 function lateStart(a, b, t) {
   const r = wb.ref;
@@ -1378,12 +1388,15 @@ function salamCheck(seen, yaw, t) {
     if (Math.abs(strongest) > SALAM_LOST_YAW) { side = Math.sign(strongest); rel = strongest; } // (how far it went)
   }
 
-  if (side !== sal.side) { sal.side = side; sal.since = t; sal.peak = Math.abs(rel); return; }
+  // (v36) 22 Nov, Asr: his right turn was so quick that the face tool saw it in one frame (0.7), then
+  // the left one; the right one was never counted and the prayer did not end at the salam
+  const quick = seen && side === SALAM_RIGHT && !pending && rel <= -SALAM_QUICK && rel >= -SALAM_QUICK_MAX;
+  if (side !== sal.side) { sal.side = side; sal.since = t; sal.peak = Math.abs(rel); if (!quick) return; }
   if (side) sal.peak = Math.max(sal.peak, Math.abs(rel)); // (how far this turn has gone)
   // (v28) a full right turn, then facing the phone again this long: the left turn was not seen
   if (byFace && side === 0 && pending && fullRight && t - sal.since >= SALAM_ONE_MS) return finish(t, "salam");
   const second = pending && side === -sal.first; // (quick and small: held half as long)
-  if (side === 0 || t - sal.since < (second ? SALAM_HOLD2_MS : SALAM_HOLD_MS)) return;
+  if (side === 0 || (!quick && t - sal.since < (second ? SALAM_HOLD2_MS : SALAM_HOLD_MS))) return;
   if (second) return finish(t, "salam");
   // (v28) a full turn to the left with no right turn just before it: the right one was missed (7 Nov,
   // Dhuhr: the face grew as in a right turn, but the turn never showed) - this was the last turn

@@ -43,7 +43,7 @@ const hashOf = (text) => crypto.createHash("sha1").update(text).digest("hex");
 // a record's name here: v25-fajr-auto-2026-11-05-1703.txt (from its file name and first line)
 function localName(file, text) {
   const head = text.split("\n")[0];
-  const m = /^prayer_(\d{4}-\d\d-\d\d)_(\d\d)-(\d\d)_(\w+)_v(\d+|x)\.txt$/.exec(path.basename(file));
+  const m = /^prayer_(\d{4}-\d\d-\d\d)_(\d\d)-(\d\d)_(\w+)_v(\d+|x)(?: \(\d+\))?\.txt$/.exec(path.basename(file)); // (a copy sent again: "... (1).txt")
   const posture = /posture=(\w+)/.exec(head)?.[1] || "x";
   const v = /^prayer-counter v(\d+)/.exec(head)?.[1] || m?.[5] || "x";
   const key = m?.[4] || KEYS[head.split(" ")[2]] || "prayer";

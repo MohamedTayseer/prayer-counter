@@ -98,5 +98,14 @@ try {
     return { mode: __pc.state().mode, ev: __pc.camera ? __pc.camera.events().join("; ") : "" };
   })()`));
   want("waiting: quick leans while fixing the phone start nothing", r5.mode === "takbeer", JSON.stringify(r5));
+
+  // (v36) 21 Nov, Isha: looking far to the side while waiting - "bows" with the head turned away start nothing
+  const r6 = await run(new Function(`return (async () => { ${H}
+    begin("isha"); await new Promise((r) => setTimeout(r, 30));
+    const side = (ms, k) => { for (let i = 0; i < ms / 100; i++) __pc.feed(W * k, -1.5, (t += 100), false, { cx: 0.27, cy: cy0 + (k > 1 ? 0.05 : 0), h: h0 * k }); };
+    up(4000); up(9000); side(5000, 1.35); side(4600, 1); side(3000, 1.35); side(2000, 1);
+    return { mode: __pc.state().mode };
+  })()`));
+  want("waiting: bows with the head turned far away start nothing", r6.mode === "takbeer", JSON.stringify(r6));
 } finally { await browser.close(); server.close(); }
 process.exitCode = failed ? 1 : 0;
