@@ -20,12 +20,13 @@
 // person really sits down. A small face with the whole body in the picture = the body tool.
 
 // Version of this app (shown on the start screen; see CHANGELOG.md).
-const APP_VERSION = 36;
+const APP_VERSION = 37;
 
-import { buildSteps, alignPrayer, timeline, COST } from "./align.js?v=62";
-import { prayerTimes } from "./prayertimes.js?v=62";
-import { qiblaBearing, facing, turnBy } from "./qibla.js?v=62";
-import { dbxConnected, dbxWaiting, dbxConnectUrl, dbxFinishConnect, dbxDisconnect, dbxQueue, dbxFlush, dbxReturn } from "./dropbox.js?v=62";
+import { buildSteps, alignPrayer, timeline, COST } from "./align.js?v=63";
+import { prayerTimes } from "./prayertimes.js?v=63";
+import { DAY_FROM_H, prayerDays, dayKey, keyDay, shiftDay, daysBack } from "./qada.js?v=63";
+import { qiblaBearing, facing, turnBy } from "./qibla.js?v=63";
+import { dbxConnected, dbxWaiting, dbxConnectUrl, dbxFinishConnect, dbxDisconnect, dbxQueue, dbxFlush, dbxReturn } from "./dropbox.js?v=63";
 
 const MP_VERSION = "0.10.14";
 const MP_BUNDLE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/vision_bundle.mjs`;
@@ -196,6 +197,7 @@ loadSens();
 const app = {
   mode: "home",      // home | calib | check | takbeer | pray | done
   key: null,
+  qadaDay: null,     // (v37) started as the makeup prayer of this day (a dayKey), else null
   n: 0,              // rak'ahs of this prayer
   match: null,       // the latest match of the bows to the prayer (align.js)
   alignedAt: 0,
@@ -2032,15 +2034,16 @@ function show(id) {
 // mode is sitting only, so its own hint).
 const hintText = () => (isAuto() && settings.place === "lap" ? PLACES.lap.hint : POSTURES[settings.posture].hint || PLACES[settings.place].hint);
 
-async function choosePrayer(key) {
+async function choosePrayer(key, qadaDay = null) {
   initAudio();
   startQibla(); // (inside the tap: the iPhone asks "Allow" for the compass only then)
   keepAwake();
   resetTracking();
   app.key = key;
+  app.qadaDay = qadaDay;
   // automatic: nothing to learn first, straight to waiting for the takbeer (or for standing up)
   app.mode = isAuto() ? "takbeer" : "calib";
-  $("calibTitle").textContent = `صلاة ${PRAYERS[key].name}`;
+  $("calibTitle").textContent = qadaDay ? `قضا ${PRAYERS[key].name} بتاع ${dayName(qadaDay)}` : `صلاة ${PRAYERS[key].name}`;
   $("calibMsg").textContent = "بنشغّل الكاميرا…";
   $("calibHint").textContent = hintText();
   $("calibBar").style.width = "0%";
@@ -2112,8 +2115,9 @@ function startPrayer(t, away = false, byButton = false) {
   // (v31) how long it waited for the takbeer, and when the hand and body tools became ready in that wait
   const w0 = app.waitFrom, sec = (ms) => `${(ms / 1000).toFixed(1)}s`;
   if (w0 && !SIM) rec.event(t, `waited ${sec(now() - w0)}${diag.handsAt > w0 ? `; hands ready after ${sec(diag.handsAt - w0)}` : ""}${diag.poseAt > w0 ? `; body ready after ${sec(diag.poseAt - w0)}` : ""}`);
+  if (app.qadaDay) rec.event(t, `qada for ${app.qadaDay}`);
   if (away) rec.event(t, "stood up");
-  $("pName").textContent = `صلاة ${p.name}`;
+  $("pName").textContent = `${app.qadaDay ? "قضا" : "صلاة"} ${p.name}`;
   // keep the video on screen (small), so the phone does not pause a hidden camera
   const video = $("video");
   $("thumb").appendChild(video);
@@ -2141,7 +2145,7 @@ function finish(t, how) {
   rec.event(t, `end ${how} (facing ${sal.base.toFixed(2)})`);
   const entry = {
     id: app.t0, v: APP_VERSION, key: app.key, name: p.name, n: p.n, place: settings.place, posture: settings.posture,
-    t0: app.t0, end: t, how, segs,
+    t0: app.t0, end: t, how, segs, ...(app.qadaDay ? { day: app.qadaDay } : {}),
     trace: { sens: settings.sens, events: rec.events.join("; "), match: matchText(), samples: rec.samples.join(" ") },
   };
   rec.reset();
@@ -2365,12 +2369,13 @@ function showReport(rec) {
   $("rDbx").hidden = true;
   $("rName").textContent = `صلاة ${rec.name}`;
   $("rWhen").textContent = new Date(rec.t0).toLocaleString("ar-EG", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
-  $("rTotal").textContent = fmt(rec.end - rec.t0);
+  $("rTotal").textContent = rec.marked ? "—" : fmt(rec.end - rec.t0);
   const rakahs = new Set(rec.segs.filter((s) => isRakah(s.g)).map((s) => s.g)).size;
   const how = rec.how === "salam" ? "انتهت بالسلام تلقائيًا" : "انتهت بزرار الإنهاء";
-  $("rHow").textContent = `${ar(rakahs)} من ${ar(rec.n)} ركعات — ${how}`;
+  $("rHow").textContent = rec.marked ? "اتسجلت إنك صلّيتها، من غير الكاميرا" : `${ar(rakahs)} من ${ar(rec.n)} ركعات — ${how}`;
   $("rLog").innerHTML = logHTML(rec.segs, -1) + todoHTML();
   app.shown = rec;
+  renderDayRow(rec);
   $("rCopy").hidden = !rec.trace;
   $("rCopy").textContent = "ابعت التسجيل";
   $("rTrace").hidden = true;
@@ -2378,15 +2383,92 @@ function showReport(rec) {
   $("rLog").scrollTop = 0;
 }
 
+// (v37) the day this prayer counts for, on the report: a makeup prayer says so (moved by the rule:
+// with the button that puts it back), and the picker sets its day by hand.
+function renderDayRow(rec) {
+  const box = $("rDay"), info = histDays().get(rec.id);
+  if (!info) { box.hidden = true; return; }
+  const name = PRAYERS[rec.key]?.name ?? rec.name;
+  let html = "";
+  if (info.day !== info.base) html += `<p class="day-note">${info.by === "auto" ? "اتحسبت " : ""}قضا ${name} بتاع ${dayName(info.day)}</p>`;
+  if (info.by === "auto") html += `<button class="ghost day-undo" data-day="${info.base}">لأ، دي صلاة ${dayName(info.base)}</button>`;
+  const B = keyDay(info.base), opts = [];
+  for (let i = 0; i < QADA_BACK_DAYS; i++) opts.push(dayKey(shiftDay(B, -i)));
+  if (!opts.includes(info.day)) opts.push(info.day);
+  html += `<label class="day-pick"><span>${info.day === info.base ? "كانت قضا؟ اختار يومها:" : "اتحسبت ليوم:"}</span>`
+    + `<select id="rDaySel">${opts.map((k) => `<option value="${k}"${k === info.day ? " selected" : ""}>${dayName(k)}</option>`).join("")}</select></label>`;
+  box.innerHTML = html;
+  box.hidden = false;
+}
+function changeShownDay(day) {
+  const r = app.shown && setPrayerDay(app.shown.id, day);
+  if (!r) return;
+  app.shown = r;
+  renderDayRow(r);
+  $("rLog").innerHTML = logHTML(r.segs, -1) + todoHTML();
+}
+$("rDay").addEventListener("click", (e) => { const b = e.target.closest(".day-undo"); if (b) changeShownDay(b.dataset.day); });
+$("rDay").addEventListener("change", (e) => { if (e.target.id === "rDaySel") changeShownDay(e.target.value); });
+
 // Today's prayers not in the history yet, at the very bottom of the report (under its steps, so the
 // screen stays as it is): one tap starts the next one. The day runs from 3 at night (a late Isha
 // belongs to the day before).
-const DAY_FROM_H = 3;
 const RAKAH_TEXT = { 2: "ركعتين", 3: "٣ ركعات", 4: "٤ ركعات" };
 const prayerDay = (t) => new Date(t - DAY_FROM_H * 3600 * 1000).toDateString();
+
+// ---------- makeup (qada) prayers (v37, see qada.js) ----------
+// Each saved prayer counts for a day: the day it was prayed on; the day before when it was clearly
+// prayed before its own adhan (qada.js; the note on the report says so, one tap puts it back); or the
+// day set by hand (the day picker on the report, or a missed prayer started from the start screen).
+// The rule uses the app's own adhan times, never the website's (they agree to the minute anyway).
+const QADA_BACK_DAYS = 7; // a prayer can be set by hand to its own day or one of the 6 before
+const timesCache = new Map();
+function appTimesOf(D, w) {
+  const k = `${D.y}-${D.m}-${D.d}|${w.lat}|${w.lon}`;
+  if (!timesCache.has(k)) timesCache.set(k, prayerTimes(D.y, D.m, D.d, w.lat, w.lon));
+  return timesCache.get(k);
+}
+let daysMemo = { raw: undefined, map: new Map() };
+function histDays() {
+  let raw = null;
+  try { raw = `${localStorage.getItem(HIST_KEY)}|${localStorage.getItem(WHERE_KEY)}`; } catch { /* no storage */ }
+  if (raw === null || raw !== daysMemo.raw) daysMemo = { raw, map: prayerDays(load(HIST_KEY, []), load(WHERE_KEY, null), appTimesOf) };
+  return daysMemo.map;
+}
+// the prayers (keys) that count for this day
+function doneOn(day) {
+  const days = histDays();
+  return new Set(load(HIST_KEY, []).filter((r) => days.get(r.id)?.day === day).map((r) => r.key));
+}
+// "النهارده", "إمبارح", "أول إمبارح", else "الخميس ٢٠ نوفمبر"
+function dayName(k) {
+  const back = daysBack(prayerDay(now()), k);
+  if (back === 0) return "النهارده";
+  if (back === 1) return "إمبارح";
+  if (back === 2) return "أول إمبارح";
+  const D = keyDay(k);
+  return new Date(D.y, D.m - 1, D.d, 12).toLocaleDateString("ar-EG", { weekday: "long", day: "numeric", month: "long" });
+}
+// sets by hand the day a saved prayer counts for
+function setPrayerDay(id, day) {
+  const hist = load(HIST_KEY, []);
+  const r = hist.find((x) => x.id === id);
+  if (!r) return null;
+  r.day = day;
+  save(HIST_KEY, hist);
+  return r;
+}
+// "صلّيتها خلاص": a prayer prayed without the app, saved as done for that day (no camera, no steps)
+function markPrayed(key, day) {
+  const t = now(), p = PRAYERS[key];
+  const hist = load(HIST_KEY, []);
+  hist.unshift({ id: t, v: APP_VERSION, key, name: p.name, n: p.n, t0: t, end: t, how: "marked", segs: [], day, marked: true });
+  save(HIST_KEY, hist.slice(0, 200));
+}
+
 function todoHTML() {
   const today = prayerDay(now());
-  const done = new Set(load(HIST_KEY, []).filter((r) => prayerDay(r.t0) === today).map((r) => r.key));
+  const done = doneOn(today);
   const left = Object.keys(PRAYERS).filter((k) => !done.has(k));
   if (!left.length) return `<li class="todo"><p class="todo-title">كل صلوات النهارده اتسجلت ✓</p></li>`;
   const buttons = left.map((k) => `<button class="prayer" data-key="${k}"><span>${PRAYERS[k].name}</span><small>${RAKAH_TEXT[PRAYERS[k].n]}</small></button>`).join("");
@@ -2491,7 +2573,7 @@ function timesState(t) {
   const D = localDay(t - DAY_FROM_H * 3600 * 1000);
   const T = dayTimes(D, w);
   const today = prayerDay(t);
-  const done = new Set(load(HIST_KEY, []).filter((r) => prayerDay(r.t0) === today).map((r) => r.key));
+  const done = doneOn(today);
   const rows = {};
   let from = T.from;
   for (const k of Object.keys(PRAYERS)) {
@@ -2510,7 +2592,47 @@ function timesState(t) {
 // (never lets a fault here stop the start screen from showing)
 function renderTimes() {
   try { renderTimesNow(); } catch (e) { console.warn("adhan times:", e); }
+  try { renderMissed(); } catch (e) { console.warn("missed prayers:", e); }
 }
+
+// ---------- the missed prayers of an earlier day, on the start screen (v37) ----------
+// Yesterday's prayers not saved yet (the picker can show another of the days before): each can be
+// started as that day's makeup prayer, or marked as prayed already (two taps, like "مسح"): the app
+// only knows the prayers prayed with it. Drawn again only when it changed (the screen is redrawn
+// every 20 s: an open picker or a "متأكد؟" must stay).
+let missedBack = 1;
+function renderMissed() {
+  const box = $("missed");
+  if (!load(HIST_KEY, []).length) { box.hidden = true; return; } // (a new phone: nothing missed yet)
+  const today = keyDay(prayerDay(now()));
+  const day = dayKey(shiftDay(today, -missedBack));
+  const done = doneOn(day);
+  const left = Object.keys(PRAYERS).filter((k) => !done.has(k));
+  const opts = [];
+  for (let i = 1; i < QADA_BACK_DAYS; i++) opts.push(`<option value="${i}"${i === missedBack ? " selected" : ""}>${dayName(dayKey(shiftDay(today, -i)))}</option>`);
+  const rows = left.map((k) => `<li data-key="${k}"><span class="mname">${PRAYERS[k].name}</span><button class="ghost mstart">ابدأها قضا</button><button class="ghost mdone">صلّيتها خلاص</button></li>`).join("");
+  const html = `<label class="missed-head"><span>صلوات فاتتك</span><select id="missedDay">${opts.join("")}</select></label>`
+    + (left.length ? `<ul class="missed-list">${rows}</ul>` : `<p class="hint">كل صلوات اليوم ده اتسجلت ✓</p>`);
+  box.dataset.day = day;
+  box.hidden = false;
+  if (box.dataset.html !== html) { box.dataset.html = html; box.innerHTML = html; }
+}
+$("missed").addEventListener("change", (e) => {
+  if (e.target.id !== "missedDay") return;
+  missedBack = Number(e.target.value) || 1;
+  renderMissed();
+});
+$("missed").addEventListener("click", (e) => {
+  const li = e.target.closest("li");
+  if (!li) return;
+  const key = li.dataset.key, day = $("missed").dataset.day;
+  if (e.target.closest(".mstart")) { choosePrayer(key, day); return; }
+  const b = e.target.closest(".mdone");
+  if (!b) return;
+  if (!b.classList.contains("sure")) { b.classList.add("sure"); b.textContent = "متأكد؟"; return; }
+  markPrayed(key, day);
+  renderTimes();
+});
 function renderTimesNow() {
   const st = timesState(now());
   for (const b of document.querySelectorAll("#prayerButtons .prayer")) {
@@ -2646,7 +2768,7 @@ const PARTS = [
 function averagesHTML(hist) {
   const since = Date.now() - 30 * 24 * 3600 * 1000;
   const rows = Object.entries(PRAYERS).map(([key, p]) => {
-    const recs = hist.filter((r) => r.key === key && r.t0 >= since);
+    const recs = hist.filter((r) => r.key === key && r.t0 >= since && !r.marked);
     if (!recs.length) return "";
     const avg = (list) => (list.length ? fmt(list.reduce((a, b) => a + b, 0) / list.length) : "—");
     const cells = PARTS.map(([prefix, name]) => {
@@ -2662,12 +2784,16 @@ function averagesHTML(hist) {
 function showHistory() {
   const hist = load(HIST_KEY, []);
   $("histAvg").innerHTML = averagesHTML(hist);
-  const list = $("histList");
-  list.innerHTML = hist.map((r) => `
+  const list = $("histList"), days = histDays();
+  list.innerHTML = hist.map((r) => {
+    const d = days.get(r.id), qada = d && d.day !== d.base ? `<small class="qada-tag">قضا ${dayName(d.day)}</small>` : "";
+    return `
     <li data-id="${r.id}">
-      <button class="open"><span>صلاة ${r.name}<small>${new Date(r.t0).toLocaleString("ar-EG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</small></span><span class="num">${fmt(r.end - r.t0)}</span></button>
+      <button class="open"><span>صلاة ${r.name}<small>${new Date(r.t0).toLocaleString("ar-EG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</small>${qada}</span>${r.marked ? `<small class="hint">من غير كاميرا</small>` : `<span class="num">${fmt(r.end - r.t0)}</span>`}</button>
+      <button class="qada">قضا</button>
       <button class="del">مسح</button>
-    </li>`).join("");
+    </li>`;
+  }).join("");
   $("histEmpty").hidden = hist.length > 0;
   show("history");
 }
@@ -2677,9 +2803,10 @@ $("histList").addEventListener("click", (e) => {
   if (!li) return;
   const id = Number(li.dataset.id);
   const hist = load(HIST_KEY, []);
-  if (e.target.closest(".open")) {
+  if (e.target.closest(".open") || e.target.closest(".qada")) {
     const rec = hist.find((r) => r.id === id);
     if (rec) showReport(rec);
+    if (rec && e.target.closest(".qada")) { $("rDay").scrollIntoView({ block: "center" }); $("rDaySel")?.focus(); }
   } else if (e.target.closest(".del")) {
     const btn = e.target.closest(".del");
     if (!btn.classList.contains("sure")) { btn.classList.add("sure"); btn.textContent = "متأكد؟"; return; }
@@ -2847,6 +2974,8 @@ if (SIM) {
     state: () => ({ mode: app.mode, ptr: app.ptr, step: app.steps[app.ptr]?.label, group: app.steps[app.ptr]?.g, pose: det.pose, valley: det.valley, peak: det.peak, view: app.steps[app.viewPtr ?? app.ptr]?.label, viewGroup: app.steps[app.viewPtr ?? app.ptr]?.g, viewPtr: app.viewPtr ?? app.ptr }),
     history: () => load(HIST_KEY, []),
     clock: () => now(), // (the sim's clock)
+    setClock: (t) => { simNow = t; },
+    days: () => Object.fromEntries(histDays()), // (v37) id -> { day, base, by }
     // (v30) the camera watch: a real camera (a fake one in the tests) without the looking loop
     camera: {
       cam: () => cam, watch: (t) => camWatch(t, $("video")), seen: (t) => camSeen(t), stream: () => stream,

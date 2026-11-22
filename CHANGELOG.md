@@ -4,6 +4,21 @@ Each version is saved in git with a name (v1, v2, ...). To go back to an earlier
 version, ask for it by name, for example "go back to v4". The app shows its
 version number at the bottom of the start screen.
 
+## v37 — makeup (qada) prayers
+- A prayer started well before its own adhan (at least half an hour) now
+  counts as the makeup prayer of the day before, not as the new day's. Asr
+  after the Dhuhr adhan and Isha after the Maghrib adhan stay the same day's.
+  A prayer is never moved into a day where that prayer is already saved, and
+  with no place set nothing moves. Prayers saved before this version are
+  sorted out the same way.
+- When a prayer is moved, the report says so, with a button that puts it back.
+- The report has a picker to set the day a prayer counts for, by hand (its
+  own day or one of the six before). The history marks makeup prayers and has
+  a "قضا" button on each prayer.
+- The start screen shows yesterday's prayers that are not saved yet (another
+  earlier day can be picked). Each can be started as that day's makeup prayer,
+  or marked as already prayed, without the camera.
+
 ## v36 — a quick salam, and looking away while waiting
 - A very quick turn to the right at the salam, seen by the camera for only
   a moment, now counts as the first turn. Before, the prayer did not end at

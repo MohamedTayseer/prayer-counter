@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Reem+Kufi:wght@500;700&family=IBM+Plex+Mono:wght@500&display=swap">
-<link rel="stylesheet" href="style.css?v=62">
+<link rel="stylesheet" href="style.css?v=63">
 </head>
 <body>
 
@@ -50,6 +50,8 @@
     <p class="hint" id="timesNote"></p>
     <button class="link-btn" id="whereBtn">حدّد مكاني</button>
   </div>
+  <!-- v37: yesterday's prayers not saved yet (another earlier day can be picked): start one as makeup, or mark it prayed -->
+  <div class="missed" id="missed" hidden></div>
   <!-- v27: every record of today in one go (the share menu: Save to Files -> Dropbox) -->
   <button class="ghost" id="sendToday" hidden>ابعت تسجيلات النهارده</button>
 
@@ -155,6 +157,8 @@
     <div class="total num" id="rTotal">0:00</div>
     <div class="rakah" id="rHow"></div>
   </div>
+  <!-- v37: the day it counts for: a makeup prayer says so; the picker sets it by hand -->
+  <div class="day-row" id="rDay" hidden></div>
   <ol class="log" id="rLog"></ol>
   <textarea class="trace" id="rTrace" readonly hidden aria-label="تسجيل الصلاة"></textarea>
   <p class="hint dbx-sent" id="rDbx" hidden></p>
@@ -178,6 +182,6 @@
 
 <div class="flash" id="flash" hidden>الله أكبر</div>
 
-<script type="module" src="app.js?v=62"></script>
+<script type="module" src="app.js?v=63"></script>
 </body>
 </html>
