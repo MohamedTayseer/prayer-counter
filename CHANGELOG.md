@@ -4,6 +4,17 @@ Each version is saved in git with a name (v1, v2, ...). To go back to an earlier
 version, ask for it by name, for example "go back to v4". The app shows its
 version number at the bottom of the start screen.
 
+## v38 — a second face in the picture
+- When the camera sees more than one face, the app now keeps following the
+  person praying: the face nearest to where it was a moment ago, and a face
+  turned toward the phone over one seen from the side. Before, it took the
+  biggest face, so a second face in the picture could be followed instead:
+  the prayer started on its own as if standing, steps were missed, and the
+  screen showed the wrong step.
+- A lone face seen from the side, far from where the person was, is no
+  longer taken for them.
+- The record now says when more than one face was seen during the prayer.
+
 ## v37 — makeup (qada) prayers
 - A prayer started well before its own adhan (at least half an hour) now
   counts as the makeup prayer of the day before, not as the new day's. Asr

@@ -20,13 +20,13 @@
 // person really sits down. A small face with the whole body in the picture = the body tool.
 
 // Version of this app (shown on the start screen; see CHANGELOG.md).
-const APP_VERSION = 37;
+const APP_VERSION = 38;
 
-import { buildSteps, alignPrayer, timeline, COST } from "./align.js?v=63";
-import { prayerTimes } from "./prayertimes.js?v=63";
-import { DAY_FROM_H, prayerDays, dayKey, keyDay, shiftDay, daysBack } from "./qada.js?v=63";
-import { qiblaBearing, facing, turnBy } from "./qibla.js?v=63";
-import { dbxConnected, dbxWaiting, dbxConnectUrl, dbxFinishConnect, dbxDisconnect, dbxQueue, dbxFlush, dbxReturn } from "./dropbox.js?v=63";
+import { buildSteps, alignPrayer, timeline, COST } from "./align.js?v=64";
+import { prayerTimes } from "./prayertimes.js?v=64";
+import { DAY_FROM_H, prayerDays, dayKey, keyDay, shiftDay, daysBack } from "./qada.js?v=64";
+import { qiblaBearing, facing, turnBy } from "./qibla.js?v=64";
+import { dbxConnected, dbxWaiting, dbxConnectUrl, dbxFinishConnect, dbxDisconnect, dbxQueue, dbxFlush, dbxReturn } from "./dropbox.js?v=64";
 
 const MP_VERSION = "0.10.14";
 const MP_BUNDLE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/vision_bundle.mjs`;
@@ -1706,8 +1706,10 @@ function look() {
     try {
       const res = detector.detectForVideo(video, performance.now());
       diag.frames++;
-      const d = pickFace(res.detections);
+      const d = pickFace(res.detections, video.videoWidth, video.videoHeight, t);
       if (d) diag.faces++;
+      // (v38) in the record: more than one face seen during the prayer (at most once in 10 s)
+      if (res.detections?.length > 1 && app.mode === "pray" && t - (diag.manyLog || 0) > 10000) { diag.manyLog = t; rec.event(t, `${res.detections.length} faces seen`); }
       if (d) {
         box = d.boundingBox;
         w = box.width / video.videoWidth;
@@ -1716,12 +1718,7 @@ function look() {
           cy: (box.originY + box.height / 2) / video.videoHeight,
           h: box.height / video.videoHeight,
         };
-        const k = d.keypoints;
-        if (k && k.length >= 3) {
-          const eyeMid = (k[0].x + k[1].x) / 2;
-          const eyeGap = Math.abs(k[0].x - k[1].x) || 0.001;
-          yaw = (k[2].x - eyeMid) / eyeGap;
-        }
+        if (d.keypoints?.length >= 3) yaw = faceYaw(d);
       }
       const runHands = handDetector && wantHands();
       const runPose = poseDetector && wantPose();
@@ -1873,9 +1870,38 @@ function noteArms(up, t) {
   }
 }
 
-function pickFace(list) {
+// (v38) More than one face in the picture: the one praying is the one followed a moment ago (the
+// nearest to where it was), and he faces the phone. Before, the biggest face was taken: on 27 Nov a
+// second face high in the picture, bigger and seen from the side, was followed instead of him for a
+// whole prayer (it "stood up" at the start, nothing was counted right), and in the next prayer it came
+// back now and then, cutting a sujood in two so it was missed.
+const FACE_SIDE_YAW = 0.6;     // a face turned more than this (nose to the eye gap) is seen from the side
+const FACE_SIDE_COST = 0.25;   // ...and loses to one this much nearer the place followed (share of the picture)
+const FACE_TRACK_MS = 1500;    // the place followed counts this long after the face was last seen
+function faceYaw(d) {
+  const k = d?.keypoints;
+  if (!k || k.length < 3) return 0;
+  const eyeMid = (k[0].x + k[1].x) / 2, eyeGap = Math.abs(k[0].x - k[1].x) || 0.001;
+  return (k[2].x - eyeMid) / eyeGap;
+}
+const FACE_JUMP = 0.25;        // a lone side face this far from the place followed is not him (a frame unseen)
+function pickFace(list, W = 1, H = 1, t = 0) {
   if (!list || !list.length) return null;
-  return list.reduce((a, b) => (b.boundingBox.width > a.boundingBox.width ? b : a));
+  const track = det.raw && det.lastSeen && t - det.lastSeen <= FACE_TRACK_MS ? det.raw : null;
+  if (list.length === 1) {
+    const d = list[0], b = d.boundingBox;
+    if (track && Math.abs(faceYaw(d)) > FACE_SIDE_YAW && Math.hypot((b.originX + b.width / 2) / W - track.cx, (b.originY + b.height / 2) / H - track.cy) > FACE_JUMP) return null;
+    return d;
+  }
+  let best = null, bestCost = Infinity;
+  for (const d of list) {
+    const b = d.boundingBox, side = Math.abs(faceYaw(d)) > FACE_SIDE_YAW ? FACE_SIDE_COST : 0;
+    const cx = (b.originX + b.width / 2) / W, cy = (b.originY + b.height / 2) / H;
+    // followed: the nearest; nothing followed yet: the biggest that faces the phone
+    const cost = track ? Math.hypot(cx - track.cx, cy - track.cy) + side : (side ? 1 : 0) - b.width / W;
+    if (cost < bestCost) { best = d; bestCost = cost; }
+  }
+  return best;
 }
 
 // The shoulders from the body tool (points 11 and 12): both must be seen, inside the picture.
@@ -2975,6 +3001,7 @@ if (SIM) {
     history: () => load(HIST_KEY, []),
     clock: () => now(), // (the sim's clock)
     setClock: (t) => { simNow = t; },
+    pickFace: (list, W, H, t) => pickFace(list, W, H, t ?? simNow), // (v38)
     days: () => Object.fromEntries(histDays()), // (v37) id -> { day, base, by }
     // (v30) the camera watch: a real camera (a fake one in the tests) without the looking loop
     camera: {
