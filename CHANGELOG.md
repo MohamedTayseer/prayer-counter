@@ -4,6 +4,13 @@ Each version is saved in git with a name (v1, v2, ...). To go back to an earlier
 version, ask for it by name, for example "go back to v4". The app shows its
 version number at the bottom of the start screen.
 
+## v39 — the salam after a clear first turn
+- When the first turn of the salam was clear but the second one hardly showed
+  to the camera (it was read as small turns the other way), the prayer did not
+  end at the salam and had to be ended with the button. Now, after a clear
+  first turn, the prayer ends 2 seconds after the head comes back from it,
+  whatever the camera reads in between.
+
 ## v38 — a second face in the picture
 - When the camera sees more than one face, the app now keeps following the
   person praying: the face nearest to where it was a moment ago, and a face

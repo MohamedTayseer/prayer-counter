@@ -20,13 +20,13 @@
 // person really sits down. A small face with the whole body in the picture = the body tool.
 
 // Version of this app (shown on the start screen; see CHANGELOG.md).
-const APP_VERSION = 38;
+const APP_VERSION = 39;
 
-import { buildSteps, alignPrayer, timeline, COST } from "./align.js?v=64";
-import { prayerTimes } from "./prayertimes.js?v=64";
-import { DAY_FROM_H, prayerDays, dayKey, keyDay, shiftDay, daysBack } from "./qada.js?v=64";
-import { qiblaBearing, facing, turnBy } from "./qibla.js?v=64";
-import { dbxConnected, dbxWaiting, dbxConnectUrl, dbxFinishConnect, dbxDisconnect, dbxQueue, dbxFlush, dbxReturn } from "./dropbox.js?v=64";
+import { buildSteps, alignPrayer, timeline, COST } from "./align.js?v=65";
+import { prayerTimes } from "./prayertimes.js?v=65";
+import { DAY_FROM_H, prayerDays, dayKey, keyDay, shiftDay, daysBack } from "./qada.js?v=65";
+import { qiblaBearing, facing, turnBy } from "./qibla.js?v=65";
+import { dbxConnected, dbxWaiting, dbxConnectUrl, dbxFinishConnect, dbxDisconnect, dbxQueue, dbxFlush, dbxReturn } from "./dropbox.js?v=65";
 
 const MP_VERSION = "0.10.14";
 const MP_BUNDLE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/vision_bundle.mjs`;
@@ -257,7 +257,7 @@ const stand = { on: false, used: false, visit: null, ruku: null, still: null };
 // bow here (19 Oct: the phone placed so they hardly moved), so they do not overrule the face (v28)
 const sh = { seen: false, sy: 0, sw: 0, home: null, score: 0, lastSeen: 0, flat: false };
 // base = the head turn while facing the phone: the middle value of the last 10 s while upright
-const sal = { side: 0, since: 0, peak: 0, first: 0, firstAt: 0, firstLen: 0, firstPeak: 0, base: 0, yaws: [], yawAt: 0 };
+const sal = { side: 0, since: 0, peak: 0, first: 0, firstAt: 0, firstLen: 0, firstPeak: 0, backAt: 0, base: 0, yaws: [], yawAt: 0 };
 // up = a raise is going on (both hands up); a new raise needs the hands to come down first.
 // rukuSoon = the takbeer before ruku was seen in this reading step.
 const hands = { since: 0, up: false, downSince: 0, rukuSoon: null, lastUpAt: 0, upFrom: 0 }; // lastUpAt: hands (or arms) last seen up
@@ -279,7 +279,7 @@ function resetTracking() {
   obs.bows = []; obs.raises = []; obs.sits = [];
   Object.assign(stand, { on: false, used: false, visit: null, ruku: null, still: null });
   Object.assign(sh, { seen: false, sy: 0, sw: 0, home: null, score: 0, lastSeen: 0, flat: false });
-  Object.assign(sal, { side: 0, since: 0, peak: 0, first: 0, firstAt: 0, firstLen: 0, firstPeak: 0, base: 0, yaws: [], yawAt: 0 });
+  Object.assign(sal, { side: 0, since: 0, peak: 0, first: 0, firstAt: 0, firstLen: 0, firstPeak: 0, backAt: 0, base: 0, yaws: [], yawAt: 0 });
   Object.assign(hands, { since: 0, up: false, downSince: 0, rukuSoon: null, lastUpAt: 0, upFrom: 0 });
   Object.assign(body, { use: null, ref: null, calib: [], calibStart: 0, calibMiss: 0, seen: false, lastSeen: 0, yawAt: 0, lean: 0, peak: 0, leans: [], last: null });
   Object.assign(autoEye, { cand: null, since: 0, faceAt: 0 });
@@ -1109,7 +1109,7 @@ function realign(t, final = false) {
   const cur = app.steps[app.ptr];
   if (moved) {
     rec.event(t, `step ${app.ptr}`);
-    if (cur.last) Object.assign(sal, { side: 0, since: t, peak: 0, first: 0, firstAt: 0, firstLen: 0, firstPeak: 0 });
+    if (cur.last) Object.assign(sal, { side: 0, since: t, peak: 0, first: 0, firstAt: 0, firstLen: 0, firstPeak: 0, backAt: 0 });
   }
   if (final) return; // the last look when the prayer ends: no sound, nothing to draw
   if (cur.tone && !app.cued.has(app.ptr)) { app.cued.add(app.ptr); cue(cur.tone); }
@@ -1393,17 +1393,22 @@ function salamCheck(seen, yaw, t) {
   // (v36) 22 Nov, Asr: his right turn was so quick that the face tool saw it in one frame (0.7), then
   // the left one; the right one was never counted and the prayer did not end at the salam
   const quick = seen && side === SALAM_RIGHT && !pending && rel <= -SALAM_QUICK && rel >= -SALAM_QUICK_MAX;
+  // (v39) when he first comes back from a full right turn (1 Dec, Dhuhr: his left turn read as small
+  // right turns, so "facing the phone again" kept starting over and the salam was never counted)
+  if (side !== sal.side && side === 0 && sal.side === SALAM_RIGHT && pending && fullRight && !sal.backAt) sal.backAt = t;
   if (side !== sal.side) { sal.side = side; sal.since = t; sal.peak = Math.abs(rel); if (!quick) return; }
   if (side) sal.peak = Math.max(sal.peak, Math.abs(rel)); // (how far this turn has gone)
   // (v28) a full right turn, then facing the phone again this long: the left turn was not seen
   if (byFace && side === 0 && pending && fullRight && t - sal.since >= SALAM_ONE_MS) return finish(t, "salam");
+  // (v39) ...and that long after he first came back from it, whatever the face tool reads meanwhile
+  if (byFace && pending && fullRight && sal.backAt && t - sal.backAt >= SALAM_ONE_MS) return finish(t, "salam");
   const second = pending && side === -sal.first; // (quick and small: held half as long)
   if (side === 0 || (!quick && t - sal.since < (second ? SALAM_HOLD2_MS : SALAM_HOLD_MS))) return;
   if (second) return finish(t, "salam");
   // (v28) a full turn to the left with no right turn just before it: the right one was missed (7 Nov,
   // Dhuhr: the face grew as in a right turn, but the turn never showed) - this was the last turn
   if (byFace && side === -SALAM_RIGHT && t - sal.since >= SALAM_LONG_MS && sal.peak >= SALAM_FULL) return finish(t, "salam");
-  if (sal.first !== side || !pending) { rec.event(t, `salam turn ${side > 0 ? "+" : "-"}`); sal.firstLen = 0; sal.firstPeak = 0; }
+  if (sal.first !== side || !pending) { rec.event(t, `salam turn ${side > 0 ? "+" : "-"}`); sal.firstLen = 0; sal.firstPeak = 0; sal.backAt = 0; }
   sal.first = side; sal.firstAt = t;
   sal.firstLen = Math.max(sal.firstLen, t - sal.since); sal.firstPeak = Math.max(sal.firstPeak, sal.peak);
 }
