@@ -4,6 +4,13 @@ Each version is saved in git with a name (v1, v2, ...). To go back to an earlier
 version, ask for it by name, for example "go back to v4". The app shows its
 version number at the bottom of the start screen.
 
+## v41 — the words in a recorded voice
+- Since an iPhone update the phone's own speaking voice stays quiet when the
+  phone is on silent. The words at the tashahhud are now two short recordings,
+  played the same way as the tone, so they are heard on silent too, as before.
+  The phone's voice (and then the tone) is only used if a recording does not
+  play.
+
 ## v40 — when the phone does not say the words
 - After an iPhone update the spoken words at the tashahhud stayed silent, and
   the app could not tell, so nothing at all was heard. Now, if the phone has

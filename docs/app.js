@@ -20,13 +20,13 @@
 // person really sits down. A small face with the whole body in the picture = the body tool.
 
 // Version of this app (shown on the start screen; see CHANGELOG.md).
-const APP_VERSION = 40;
+const APP_VERSION = 41;
 
-import { buildSteps, alignPrayer, timeline, COST } from "./align.js?v=66";
-import { prayerTimes } from "./prayertimes.js?v=66";
-import { DAY_FROM_H, prayerDays, dayKey, keyDay, shiftDay, daysBack } from "./qada.js?v=66";
-import { qiblaBearing, facing, turnBy } from "./qibla.js?v=66";
-import { dbxConnected, dbxWaiting, dbxConnectUrl, dbxFinishConnect, dbxDisconnect, dbxQueue, dbxFlush, dbxReturn } from "./dropbox.js?v=66";
+import { buildSteps, alignPrayer, timeline, COST } from "./align.js?v=67";
+import { prayerTimes } from "./prayertimes.js?v=67";
+import { DAY_FROM_H, prayerDays, dayKey, keyDay, shiftDay, daysBack } from "./qada.js?v=67";
+import { qiblaBearing, facing, turnBy } from "./qibla.js?v=67";
+import { dbxConnected, dbxWaiting, dbxConnectUrl, dbxFinishConnect, dbxDisconnect, dbxQueue, dbxFlush, dbxReturn } from "./dropbox.js?v=67";
 
 const MP_VERSION = "0.10.14";
 const MP_BUNDLE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/vision_bundle.mjs`;
@@ -1440,11 +1440,12 @@ function initAudio() {
     const src = actx.createBufferSource();
     src.buffer = b; src.connect(actx.destination); src.start(0);
   } catch { actx = null; }
-  // unlock the tone players: play them silently once inside the tap
-  for (const a of tonePlayers()) {
+  // unlock the tone players (and his recorded words): play them silently once inside the tap
+  for (const a of [...tonePlayers(), ...wordPlayers()]) {
     try {
       a.muted = true;
-      a.play().then(() => { a.pause(); a.currentTime = 0; a.muted = false; }).catch(() => { a.muted = false; });
+      // (v41: not when it was started for real meanwhile - the test button plays the words in the same tap)
+      a.play().then(() => { if (a.muted) { a.pause(); a.currentTime = 0; a.muted = false; } }).catch(() => { a.muted = false; });
     } catch { /* ignore */ }
   }
   try {
@@ -1459,9 +1460,37 @@ function initAudio() {
 function cue(kind, test = false) {
   try { navigator.vibrate?.(kind === 1 ? 180 : [180, 140, 180]); } catch { /* ignore */ }
   if (settings.alert === "off") return;
+  if (settings.alert === "voice" && playWords(kind, test)) return;
   if (settings.alert === "voice" && speak(CUE_WORDS[kind], kind, test)) return;
   if (settings.alert === "voice") voiceNote("no speech here", test);
   beep(kind);
+}
+
+// (v41) 3 Dec: the words in his own voice (docs/voice, recorded on the PC with his OK), played by the
+// same audio player as the tone: since an iPhone update the phone's own speaking voice keeps quiet when
+// the phone is on silent, the audio player does not. The phone's voice
+// below is only used when the recording does not play.
+let words = null;
+function wordPlayers() {
+  if (!words) {
+    try { words = { 1: new Audio("voice/middle.wav?v=1"), 2: new Audio("voice/last.wav?v=1") }; } catch { words = {}; }
+    for (const a of Object.values(words)) { try { a.preload = "auto"; } catch { /* ignore */ } }
+  }
+  return Object.values(words);
+}
+function playWords(kind, test) {
+  wordPlayers();
+  const a = words[kind];
+  if (!a) return false;
+  try {
+    a.muted = false;
+    a.currentTime = 0;
+    a.play().then(() => { if (test) voiceNote("own voice", test); }).catch((e) => {
+      voiceNote(`own voice failed ${e?.name || "?"}`, test);
+      if (!speak(CUE_WORDS[kind], kind, test)) beep(kind);
+    });
+    return true;
+  } catch { return false; }
 }
 
 // (v40) 3 Dec: after an iPhone update the spoken words stayed silent (the tone still played) and the
@@ -1507,7 +1536,8 @@ function voiceNote(what, test) {
   const el = $("soundNote");
   if (!el) return;
   el.hidden = false;
-  el.textContent = what === "started"
+  el.textContent = what === "own voice" ? "ده صوتك. بيشتغل والموبايل silent كمان."
+    : what === "started"
     ? `الموبايل بدأ يقول الكلام (${who}). لو ما سمعتش حاجة، غالبا الموبايل على الصامت: الكلام بيسكت معاه، النغمة لأ.`
     : `الكلام ما اشتغلش على الموبايل ده (${what === "did not start" ? "ما بدأش" : what === "no speech here" ? "مفيش كلام في المتصفح ده" : what}، ${ar(n)} صوت، ${who})، فهتسمع النغمة بداله.`;
 }
