@@ -4,6 +4,15 @@ Each version is saved in git with a name (v1, v2, ...). To go back to an earlier
 version, ask for it by name, for example "go back to v4". The app shows its
 version number at the bottom of the start screen.
 
+## v40 — when the phone does not say the words
+- After an iPhone update the spoken words at the tashahhud stayed silent, and
+  the app could not tell, so nothing at all was heard. Now, if the phone has
+  not started saying the words within a second and a half, the tone plays
+  instead.
+- The test-sound button now says the words right inside the tap and shows
+  under it what happened: that the phone started saying them, or that it did
+  not and why. The prayer record notes it too, so the cause can be found.
+
 ## v39 — the salam after a clear first turn
 - When the first turn of the salam was clear but the second one hardly showed
   to the camera (it was read as small turns the other way), the prayer did not

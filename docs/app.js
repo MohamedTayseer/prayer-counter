@@ -20,13 +20,13 @@
 // person really sits down. A small face with the whole body in the picture = the body tool.
 
 // Version of this app (shown on the start screen; see CHANGELOG.md).
-const APP_VERSION = 39;
+const APP_VERSION = 40;
 
-import { buildSteps, alignPrayer, timeline, COST } from "./align.js?v=65";
-import { prayerTimes } from "./prayertimes.js?v=65";
-import { DAY_FROM_H, prayerDays, dayKey, keyDay, shiftDay, daysBack } from "./qada.js?v=65";
-import { qiblaBearing, facing, turnBy } from "./qibla.js?v=65";
-import { dbxConnected, dbxWaiting, dbxConnectUrl, dbxFinishConnect, dbxDisconnect, dbxQueue, dbxFlush, dbxReturn } from "./dropbox.js?v=65";
+import { buildSteps, alignPrayer, timeline, COST } from "./align.js?v=66";
+import { prayerTimes } from "./prayertimes.js?v=66";
+import { DAY_FROM_H, prayerDays, dayKey, keyDay, shiftDay, daysBack } from "./qada.js?v=66";
+import { qiblaBearing, facing, turnBy } from "./qibla.js?v=66";
+import { dbxConnected, dbxWaiting, dbxConnectUrl, dbxFinishConnect, dbxDisconnect, dbxQueue, dbxFlush, dbxReturn } from "./dropbox.js?v=66";
 
 const MP_VERSION = "0.10.14";
 const MP_BUNDLE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/vision_bundle.mjs`;
@@ -1455,26 +1455,61 @@ function initAudio() {
   } catch { /* no speech */ }
 }
 
-// kind 1 = middle tashahhud, 2 = last tashahhud
-function cue(kind) {
+// kind 1 = middle tashahhud, 2 = last tashahhud; test = from the test button (says on the screen how it went)
+function cue(kind, test = false) {
   try { navigator.vibrate?.(kind === 1 ? 180 : [180, 140, 180]); } catch { /* ignore */ }
   if (settings.alert === "off") return;
-  if (settings.alert === "voice" && speak(CUE_WORDS[kind])) return;
+  if (settings.alert === "voice" && speak(CUE_WORDS[kind], kind, test)) return;
+  if (settings.alert === "voice") voiceNote("no speech here", test);
   beep(kind);
 }
 
-function speak(text) {
+// (v40) 3 Dec: after an iPhone update the spoken words stayed silent (the tone still played) and the
+// app could not tell: speak() was taken as done. Now the words must START within SPEAK_START_MS, or the
+// tone plays instead, and the record (and the test button) say why, so the next log shows the cause.
+const SPEAK_START_MS = 1500;
+let speakTry = 0, speakNow = null;
+function speak(text, kind, test) {
   try {
     if (!window.speechSynthesis) return false;
-    speechSynthesis.cancel();
+    // only an earlier cue still speaking is cut (not always, as before: a cancel just before speaking is
+    // one of the things that can silence it on iPhone; the silent unlock word of the tap just goes first)
+    if (speakNow && speechSynthesis.speaking) speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = arVoice?.lang || "ar-SA";
     if (arVoice) u.voice = arVoice;
     u.rate = 0.9;
     u.volume = 1;
+    const id = ++speakTry;
+    let started = false, failed = false;
+    const fail = (why) => {
+      if (started || failed || id !== speakTry) return;
+      failed = true;
+      voiceNote(why, test);
+      beep(kind);
+    };
+    u.onstart = () => { started = true; if (id === speakTry) voiceNote("started", test); };
+    u.onerror = (e) => fail(`error ${e?.error || "?"}`);
+    speakNow = u; // (kept until the next one: Safari can drop an utterance nothing holds)
     speechSynthesis.speak(u);
+    setTimeout(() => fail("did not start"), SPEAK_START_MS);
     return true;
   } catch { return false; }
+}
+
+// what happened to the spoken words: in the record while praying, on the screen after the test button
+function voiceNote(what, test) {
+  let n = 0;
+  try { n = speechSynthesis.getVoices().length; } catch { /* none */ }
+  const who = arVoice ? `${arVoice.name} ${arVoice.lang}${arVoice.localService === false ? " online" : ""}` : "no arabic voice";
+  if (rec.t0 && app.mode === "pray") rec.event(now(), `voice ${what} (${n} voices, ${who})`);
+  if (!test) return;
+  const el = $("soundNote");
+  if (!el) return;
+  el.hidden = false;
+  el.textContent = what === "started"
+    ? `الموبايل بدأ يقول الكلام (${who}). لو ما سمعتش حاجة، غالبا الموبايل على الصامت: الكلام بيسكت معاه، النغمة لأ.`
+    : `الكلام ما اشتغلش على الموبايل ده (${what === "did not start" ? "ما بدأش" : what === "no speech here" ? "مفيش كلام في المتصفح ده" : what}، ${ar(n)} صوت، ${who})، فهتسمع النغمة بداله.`;
 }
 
 // The tones are small WAV files made here (no download) and played with the normal audio
@@ -2884,8 +2919,11 @@ $("alertButtons").addEventListener("click", (e) => {
 });
 $("testSound").addEventListener("click", () => {
   initAudio();
+  $("soundNote").hidden = true;
   if (settings.alert === "off") return;
-  setTimeout(() => cue(1), 150);
+  // (v40) the words right inside the tap: iPhone may drop words a timer starts
+  if (settings.alert === "voice") cue(1, true);
+  else setTimeout(() => cue(1, true), 150);
 });
 showAlert();
 for (const id of ["chip", "thumb", "camWrap"]) $(id).addEventListener("click", () => setDiagVisible(!document.body.classList.contains("show-diag")));
