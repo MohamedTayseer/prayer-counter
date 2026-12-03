@@ -4,6 +4,18 @@ Each version is saved in git with a name (v1, v2, ...). To go back to an earlier
 version, ask for it by name, for example "go back to v4". The app shows its
 version number at the bottom of the start screen.
 
+## v42 — a lean is not a bow when the shoulders stay up
+- A lean toward the phone, or looking down while sitting, could be counted as
+  a ruku or a sujood when the face alone looked bowed. One such lean also
+  made the app stop listening to the shoulders for the rest of the prayer,
+  so more leans got counted and the screen ran a step ahead.
+- Now, once the shoulders have clearly gone down in two bows of a prayer, a
+  move where the face looks bowed but the shoulders stay up is not counted.
+  A lean like that just before the first real bow is taken back, and the
+  steps are matched again.
+- The app stops using the shoulders only after two bows they did not follow
+  (it was one), and never after they have shown a real bow.
+
 ## v41 — the words in a recorded voice
 - Since an iPhone update the phone's own speaking voice stays quiet when the
   phone is on silent. The words at the tashahhud are now two short recordings,

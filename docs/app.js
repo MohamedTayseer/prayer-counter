@@ -20,13 +20,13 @@
 // person really sits down. A small face with the whole body in the picture = the body tool.
 
 // Version of this app (shown on the start screen; see CHANGELOG.md).
-const APP_VERSION = 41;
+const APP_VERSION = 42;
 
-import { buildSteps, alignPrayer, timeline, COST } from "./align.js?v=67";
-import { prayerTimes } from "./prayertimes.js?v=67";
-import { DAY_FROM_H, prayerDays, dayKey, keyDay, shiftDay, daysBack } from "./qada.js?v=67";
-import { qiblaBearing, facing, turnBy } from "./qibla.js?v=67";
-import { dbxConnected, dbxWaiting, dbxConnectUrl, dbxFinishConnect, dbxDisconnect, dbxQueue, dbxFlush, dbxReturn } from "./dropbox.js?v=67";
+import { buildSteps, alignPrayer, timeline, COST } from "./align.js?v=68";
+import { prayerTimes } from "./prayertimes.js?v=68";
+import { DAY_FROM_H, prayerDays, dayKey, keyDay, shiftDay, daysBack } from "./qada.js?v=68";
+import { qiblaBearing, facing, turnBy } from "./qibla.js?v=68";
+import { dbxConnected, dbxWaiting, dbxConnectUrl, dbxFinishConnect, dbxDisconnect, dbxQueue, dbxFlush, dbxReturn } from "./dropbox.js?v=68";
 
 const MP_VERSION = "0.10.14";
 const MP_BUNDLE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/vision_bundle.mjs`;
@@ -138,6 +138,7 @@ const SH_DOWN = 0.5;
 const SH_GROW = 0.3;
 const SH_FAR = 0.4;          // shoulders back to this little lean = upright again
 const SH_NEAR_LOST = 0.6;    // face gone and shoulders this far into a lean = bowed
+const SH_GOOD_BOWS = 2;      // (v42) the shoulders went well down in this many bows of the prayer: see sh.good
 // standing prayer: the body tool is the main eye (the face is too small from the floor)
 const BODY_NEAR = 45;        // the back bent this far from standing (degrees) = bowed
 const BODY_UPRIGHT = 30;     // back to this little = upright (standing, or sitting on the floor); a raise
@@ -255,7 +256,11 @@ const stand = { on: false, used: false, visit: null, ruku: null, still: null };
 // shares of the picture height), home = the same while upright, score = how far into a lean.
 // flat: in this prayer a real bow went by while the shoulders, seen, never went down - they cannot tell a
 // bow here (19 Oct: the phone placed so they hardly moved), so they do not overrule the face (v28)
-const sh = { seen: false, sy: 0, sw: 0, home: null, score: 0, lastSeen: 0, flat: false };
+// good (v42): in this prayer two bows counted as parts of it had the shoulders going well down, so they do
+// show the bows here: a face that looks bowed while they stay upright is no bow, however long, and they
+// are never taken for flat (3 Dec, Dhuhr and Asr: a lean to the phone and a look down at the tashahhud,
+// the shoulders under 0.2, counted as bows; one of them made them "flat", and more such leans counted)
+const sh = { seen: false, sy: 0, sw: 0, home: null, score: 0, lastSeen: 0, flat: false, good: false };
 // base = the head turn while facing the phone: the middle value of the last 10 s while upright
 const sal = { side: 0, since: 0, peak: 0, first: 0, firstAt: 0, firstLen: 0, firstPeak: 0, backAt: 0, base: 0, yaws: [], yawAt: 0 };
 // up = a raise is going on (both hands up); a new raise needs the hands to come down first.
@@ -278,7 +283,7 @@ function resetTracking() {
   });
   obs.bows = []; obs.raises = []; obs.sits = [];
   Object.assign(stand, { on: false, used: false, visit: null, ruku: null, still: null });
-  Object.assign(sh, { seen: false, sy: 0, sw: 0, home: null, score: 0, lastSeen: 0, flat: false });
+  Object.assign(sh, { seen: false, sy: 0, sw: 0, home: null, score: 0, lastSeen: 0, flat: false, good: false });
   Object.assign(sal, { side: 0, since: 0, peak: 0, first: 0, firstAt: 0, firstLen: 0, firstPeak: 0, backAt: 0, base: 0, yaws: [], yawAt: 0 });
   Object.assign(hands, { since: 0, up: false, downSince: 0, rukuSoon: null, lastUpAt: 0, upFrom: 0 });
   Object.assign(body, { use: null, ref: null, calib: [], calibStart: 0, calibMiss: 0, seen: false, lastSeen: 0, yawAt: 0, lean: 0, peak: 0, leans: [], last: null });
@@ -326,7 +331,8 @@ function takbeerFace(t) {
 // The shoulders are seen and have not gone down: in every real ruku and sujood they do (see NEAR_DOUBT_MS).
 const shUpright = () => !sh.flat && sh.seen && sh.home != null && sh.score < TAKBEER_SH;
 // How long a bow must be seen before it counts (see NEAR_DOUBT_MS).
-const nearHold = () => (det.nearBy === "face" && shUpright() ? NEAR_DOUBT_MS : NEAR_HOLD_MS);
+// (v42) shoulders that showed this prayer's bows (sh.good) and stay upright: the face alone never makes a bow
+const nearHold = () => (det.nearBy === "face" && shUpright() ? (sh.good ? Infinity : NEAR_DOUBT_MS) : NEAR_HOLD_MS);
 // The head is turned far from the person's own "facing the phone" turn (see TURNED_AWAY).
 // (not while just back from standing, and not for a turn reading the face tool cannot give - a face
 // seen from above, standing over the phone, reads -3 to -7: 19 Oct, Isha)
@@ -1100,12 +1106,27 @@ function realign(t, final = false) {
     n: app.n, bows: obs.bows.filter((b) => !b.short), raises: obs.raises, sits: obs.sits, mixed, standing, // (not a twitch waiting to be joined)
     handsOn: SIM || diag.hands === "ready", rukuRaises, t0: app.t0, now: t,
   });
+  // (v42) the shoulders went well down in two bows of this prayer: from now on they are trusted (see sh.good)
+  if (!sh.good && res.pairs.filter((p) => !res.bows[p.a].virtual && (res.bows[p.a].shPeak || 0) >= 1).length >= SH_GOOD_BOWS) {
+    sh.good = true; rec.event(t, "shoulders good");
+    // (v42) and the bows just before the first one they went down in, that they saw and did not follow,
+    // were no bows (3 Dec, Asr: a lean to the phone before the first ruku was shown as the ruku): left out,
+    // and the steps matched again. Only those right before it: one further back, with other bows between,
+    // was a real bow they could not show yet (28 Oct, Dhuhr: a sujood, the shoulders' upright place not
+    // yet right)
+    const real = obs.bows.filter((b) => !b.virtual && !b.ignored && !b.short && b.e != null);
+    const first = real.findIndex((b) => (b.shPeak || 0) >= 1);
+    const flatOnes = [];
+    for (let i = first - 1; i >= 0 && real[i].shSeen && (real[i].shPeak || 0) < TAKBEER_SH; i--) flatOnes.push(real[i]);
+    if (flatOnes.length) { for (const b of flatOnes) { b.ignored = true; rec.event(t, `undo: the shoulders did not bow (${rec.rel(b.s)})`); } return realign(t, final); }
+  }
   const tl = timeline({ steps: app.steps, pairs: res.pairs, bows: res.bows, raises: obs.raises, t0: app.t0, now: t, armMs: HANDS_ARM_MS });
   const moved = tl.ptr !== app.ptr;
   app.ptr = tl.ptr;
   app.starts = tl.starts;
   app.match = res;
-  if (!sh.flat && !final && res.pairs.some((p) => res.bows[p.a].flatSh)) { sh.flat = true; rec.event(t, "shoulders flat"); }
+  // (v42) flat only from two such bows, and never once the shoulders showed a bow (see sh.good)
+  if (!sh.flat && !sh.good && !final && res.pairs.filter((p) => res.bows[p.a].flatSh).length >= 2) { sh.flat = true; rec.event(t, "shoulders flat"); }
   const cur = app.steps[app.ptr];
   if (moved) {
     rec.event(t, `step ${app.ptr}`);
@@ -2192,7 +2213,7 @@ function startPrayer(t, away = false, byButton = false) {
   obs.bows = []; obs.raises = []; obs.sits = [];
   Object.assign(stand, { on: away, used: away, visit: null, ruku: null, still: null });
   det.pose = "far"; det.cand = null;
-  sh.home = null; sh.flat = false;
+  sh.home = null; sh.flat = false; sh.good = false;
   if (isAuto()) {
     // the body about to take over (the whole body seen, no face) when the takbeer came: it does now
     // (its upright back is then learned from the first moments of the prayer)
