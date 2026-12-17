@@ -4,6 +4,17 @@ Each version is saved in git with a name (v1, v2, ...). To go back to an earlier
 version, ask for it by name, for example "go back to v4". The app shows its
 version number at the bottom of the start screen.
 
+## v43 — Fajr keeps its ✓, and no words when a prayer starts
+- On the start screen, Fajr switched to the next day's Fajr once Isha's time
+  came, so a Fajr prayed that day lost its "✓ صلّيتها" in the evening. Now
+  Fajr, like the other prayers, shows that day's state until the day ends at
+  3 at night: ✓ when prayed, orange when not.
+- Starting a prayer could play both recorded tashahhud words at once. The app
+  prepares the sound player inside the tap; it did that with the words
+  themselves, muted, and the iPhone let them be heard. It now uses a moment
+  of silence for that, so the words are heard only at the tashahhud (or from
+  the test button).
+
 ## v42 — a lean is not a bow when the shoulders stay up
 - A lean toward the phone, or looking down while sitting, could be counted as
   a ruku or a sujood when the face alone looked bowed. One such lean also

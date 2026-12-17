@@ -20,13 +20,13 @@
 // person really sits down. A small face with the whole body in the picture = the body tool.
 
 // Version of this app (shown on the start screen; see CHANGELOG.md).
-const APP_VERSION = 42;
+const APP_VERSION = 43;
 
-import { buildSteps, alignPrayer, timeline, COST } from "./align.js?v=68";
-import { prayerTimes } from "./prayertimes.js?v=68";
-import { DAY_FROM_H, prayerDays, dayKey, keyDay, shiftDay, daysBack } from "./qada.js?v=68";
-import { qiblaBearing, facing, turnBy } from "./qibla.js?v=68";
-import { dbxConnected, dbxWaiting, dbxConnectUrl, dbxFinishConnect, dbxDisconnect, dbxQueue, dbxFlush, dbxReturn } from "./dropbox.js?v=68";
+import { buildSteps, alignPrayer, timeline, COST } from "./align.js?v=69";
+import { prayerTimes } from "./prayertimes.js?v=69";
+import { DAY_FROM_H, prayerDays, dayKey, keyDay, shiftDay, daysBack } from "./qada.js?v=69";
+import { qiblaBearing, facing, turnBy } from "./qibla.js?v=69";
+import { dbxConnected, dbxWaiting, dbxConnectUrl, dbxFinishConnect, dbxDisconnect, dbxQueue, dbxFlush, dbxReturn } from "./dropbox.js?v=69";
 
 const MP_VERSION = "0.10.14";
 const MP_BUNDLE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/vision_bundle.mjs`;
@@ -1461,12 +1461,23 @@ function initAudio() {
     const src = actx.createBufferSource();
     src.buffer = b; src.connect(actx.destination); src.start(0);
   } catch { actx = null; }
-  // unlock the tone players (and his recorded words): play them silently once inside the tap
-  for (const a of [...tonePlayers(), ...wordPlayers()]) {
+  // unlock the tone players: play them silently once inside the tap
+  for (const a of tonePlayers()) {
     try {
       a.muted = true;
-      // (v41: not when it was started for real meanwhile - the test button plays the words in the same tap)
       a.play().then(() => { if (a.muted) { a.pause(); a.currentTime = 0; a.muted = false; } }).catch(() => { a.muted = false; });
+    } catch { /* ignore */ }
+  }
+  // (v43, 18 Dec) his recorded words are unlocked with a moment of silence in their player, never with
+  // the words themselves: in v41-v42 he heard both tashahhud words together when a prayer started (the
+  // words were played "muted" for the unlock, and the iPhone let them be heard). The words go back in
+  // after it, still muted until a real cue (or the test button, maybe in the same tap) plays them.
+  for (const a of wordPlayers()) {
+    try {
+      a.unlocking = true;
+      a.muted = true;
+      a.src = silenceWav();
+      a.play().then(() => { if (a.unlocking) { a.pause(); wordsBack(a); } }).catch(() => { if (a.unlocking) wordsBack(a); });
     } catch { /* ignore */ }
   }
   try {
@@ -1494,16 +1505,23 @@ function cue(kind, test = false) {
 let words = null;
 function wordPlayers() {
   if (!words) {
-    try { words = { 1: new Audio("voice/middle.wav?v=1"), 2: new Audio("voice/last.wav?v=1") }; } catch { words = {}; }
-    for (const a of Object.values(words)) { try { a.preload = "auto"; } catch { /* ignore */ } }
+    const make = (src) => { const a = new Audio(src); a.wordsSrc = src; a.unlocking = false; try { a.preload = "auto"; } catch { /* ignore */ } return a; };
+    try { words = { 1: make("voice/middle.wav?v=1"), 2: make("voice/last.wav?v=1") }; } catch { words = {}; }
   }
   return Object.values(words);
+}
+let silenceUrl = null;
+const silenceWav = () => (silenceUrl = silenceUrl || toneWav(0)); // 0.05 s of silence
+function wordsBack(a) {
+  a.unlocking = false;
+  a.src = a.wordsSrc; // (stays muted: only playWords unmutes)
 }
 function playWords(kind, test) {
   wordPlayers();
   const a = words[kind];
   if (!a) return false;
   try {
+    if (a.unlocking) wordsBack(a);
     a.muted = false;
     a.currentTime = 0;
     a.play().then(() => { if (test) voiceNote("own voice", test); }).catch((e) => {
@@ -1567,7 +1585,7 @@ function voiceNote(what, test) {
 // player, which iPhone plays reliably; the Web Audio tone below is only a fallback.
 function toneWav(count) {
   const rate = 22050, beepLen = 0.32, gap = 0.12;
-  const total = Math.round(rate * (count * beepLen + (count - 1) * gap + 0.05));
+  const total = Math.round(rate * (count * beepLen + Math.max(0, count - 1) * gap + 0.05));
   const data = new Int16Array(total);
   for (let b = 0; b < count; b++) {
     const start = Math.round(rate * b * (beepLen + gap));
@@ -2595,8 +2613,8 @@ function todoHTML() {
 // ---------- the adhan times on the start screen (v18) ----------
 // Each prayer shows today's adhan time at the phone's place, and under it: the time left (still to
 // come; the next one has a gold border), "✓ صلّيتها" (passed and recorded today, the day running from
-// 3 at night as above) or how long ago it was (passed, not recorded: orange). After Isha, Fajr shows
-// tomorrow's. The place is asked once and kept ("حدّث مكاني" asks again). The times are worked out
+// 3 at night as above) or how long ago it was (passed, not recorded: orange). Fajr too stays
+// today's until 3 at night (v43). The place is asked once and kept ("حدّث مكاني" asks again). The times are worked out
 // here (prayertimes.js, the Egyptian method), or taken from aladhan.com (the same method; a month at a
 // time, kept; only the area, rounded to 0.1 degree - about 10 km - is sent), with no internet the app's.
 const WHERE_KEY = "prayerCounter.where";        // {lat, lon, at}
@@ -2620,7 +2638,6 @@ const timesMsg = { place: "", web: "" }; // what to say instead about the place 
 const webAsked = new Map();              // month asked from the website -> when (this session)
 
 const localDay = (t) => { const d = new Date(t); return { y: d.getFullYear(), m: d.getMonth() + 1, d: d.getDate() }; };
-const nextDay = (D) => localDay(new Date(D.y, D.m - 1, D.d + 1, 12).getTime());
 // (v19: in English digits, as he asked: "فاضل 1 س 15 د"; v20: the clock in English too, "2:45 PM")
 const clockText = (t) => new Date(t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 // "2 س 15 د": still to come rounded up (the last minute shows "1 د"), gone by rounded down
@@ -2692,14 +2709,16 @@ function timesState(t) {
   const today = prayerDay(t);
   const done = doneOn(today);
   const rows = {};
-  let from = T.from;
+  const from = T.from;
   for (const k of Object.keys(PRAYERS)) {
-    let at = T[k], tomorrow = false;
-    if (k === "fajr" && Number.isFinite(T.isha) && t >= T.isha) { const T2 = dayTimes(nextDay(D), w); at = T2.fajr; tomorrow = true; if (T2.from !== from) from = "app"; }
+    // (v43, 18 Dec) every prayer, Fajr too, is today's until the day ends at 3 at night: after Isha
+    // the Fajr button used to show tomorrow's Fajr, so a Fajr prayed today never kept its ✓ in the
+    // evening, and a missed one did not show orange
+    const at = T[k];
     if (!Number.isFinite(at)) { rows[k] = null; continue; }
     // prayed today: done, even before its adhan (7 Nov: an Isha prayed before its adhan kept showing
-    // the time left); not tomorrow's Fajr, shown after Isha
-    rows[k] = done.has(k) && !tomorrow ? { at, state: "done", since: t - at }
+    // the time left)
+    rows[k] = done.has(k) ? { at, state: "done", since: t - at }
       : t < at ? { at, state: "soon", left: at - t } : { at, state: "due", since: t - at };
   }
   const next = Object.keys(rows).filter((k) => rows[k]?.state === "soon").sort((p, q) => rows[p].at - rows[q].at)[0] || null;

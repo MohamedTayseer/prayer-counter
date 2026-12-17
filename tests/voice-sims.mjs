@@ -25,7 +25,7 @@ const exe = fs.readdirSync(base).flatMap((d) => [path.join(base, d, "chrome-head
 const browser = await chromium.launch({ executablePath: exe, headless: true });
 
 const fake = (mode) => {
-  window.__speech = { spoken: [], canceled: 0, tones: 0, words: [] };
+  window.__speech = { spoken: [], canceled: 0, tones: 0, words: [], anyWords: [] };
   class U { constructor(text) { this.text = text; this.onstart = null; this.onerror = null; this.onend = null; } }
   window.SpeechSynthesisUtterance = U;
   const voices = [{ name: "Maged", lang: "ar-SA", localService: true }];
@@ -44,6 +44,7 @@ const fake = (mode) => {
   Object.defineProperty(window, "speechSynthesis", { value: synth, configurable: true });
   HTMLMediaElement.prototype.play = function () {
     const own = this.src.includes("/voice/");
+    if (own) window.__speech.anyWords.push(`${this.src.split("/voice/")[1]}${this.muted ? " (muted)" : ""}`); // (an iPhone may let "muted" be heard)
     if (own && mode.startsWith("nofile")) return Promise.reject(new DOMException("no file", "NotSupportedError"));
     if (!this.muted) { if (own) window.__speech.words.push(this.src.split("/voice/")[1]); else window.__speech.tones++; }
     return Promise.resolve();
@@ -88,6 +89,28 @@ try {
       }
     }
     check(errors.length === 0, `${mode}: no page errors ${errors.join(" | ")}`);
+    if (mode === "own") {
+      // (v43, 18 Dec) the unlock at the start of a prayer must not play his words at all, not even muted
+      // (on his iPhone both were heard together when a prayer started); the words still play after it
+      const u = await page.evaluate(async () => {
+        const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+        window.__speech.anyWords = []; window.__speech.words = [];
+        document.querySelector('[data-alert="off"]').click();
+        document.getElementById("testSound").click(); // (alert off: only the unlock runs in this tap)
+        await wait(400);
+        const atUnlock = [...window.__speech.anyWords];
+        document.querySelector('[data-alert="voice"]').click();
+        document.getElementById("testSound").click();
+        await wait(400);
+        const later = [...window.__speech.words];
+        document.getElementById("testSound").click(); // a second tap: again only the middle words, once
+        await wait(400);
+        return { atUnlock, later, again: [...window.__speech.words] };
+      });
+      check(u.atUnlock.length === 0, `unlock: his words are not played at all when a prayer starts (${u.atUnlock.join(", ") || "none"})`);
+      check(u.later.join() === "middle.wav?v=1", `unlock: the words still play after it (${u.later.join()})`);
+      check(u.again.join() === "middle.wav?v=1,middle.wav?v=1", `unlock: and again on the next tap (${u.again.join()})`);
+    }
     await page.close();
   }
 } finally {

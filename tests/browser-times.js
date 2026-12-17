@@ -45,7 +45,7 @@ window.timesTests = async () => {
   // the adhan just now, and the last minute before one
   out.adhanNow = at(T.dhuhr + 20000).split(" | ")[1];
   out.lastMinute = at(T.dhuhr - 30000).split(" | ")[1];
-  // after Isha (all but Isha prayed): Fajr is tomorrow's and next
+  // after Isha (all but Isha prayed): (v43) Fajr stays today's, ✓; nothing is next until 3 at night
   out.afterIsha = at(T.isha + 90 * 60000, ["fajr", "dhuhr", "asr", "maghrib"].map((k) => H(k, T[k] + 15 * 60000)));
   out.tomorrowFajr = Math.round((T2.fajr - (T.isha + 90 * 60000)) / 60000) + " min to tomorrow's Fajr";
   // 1:00 at night (still the day before until 3): Isha prayed at 00:30 counts; Fajr next
@@ -53,10 +53,16 @@ window.timesTests = async () => {
   // no place yet: no times, it asks for the place
   out.noPlace = `${at(T.dhuhr, [], null)} || ${note()} || button: ${document.getElementById("whereBtn").textContent}`;
   // (v28, 7 Nov) Isha prayed right after Maghrib, before its own adhan: Isha shows ✓ before its adhan, and
-  // is not "next"; after Isha's adhan, Fajr is still tomorrow's (not ✓)
+  // is not "next"; (v43) after Isha's adhan Fajr keeps its ✓ (it was tomorrow's, not ✓, before)
   const both = ["fajr", "dhuhr", "asr"].map((k) => H(k, T[k] + 15 * 60000)).concat([H("maghrib", T.maghrib + 4 * 60000), H("isha", T.maghrib + 6 * 60000)]);
   out.ishaPrayedEarly = at(T.maghrib + 10 * 60000, both);
   out.ishaPrayedEarlyLater = at(T.isha + 30 * 60000, both).split(" | ").filter((x) => /^(fajr|isha)/.test(x)).join(" | ");
+  // (v43, 18 Dec) Fajr prayed late in the day, the rest after Isha: Fajr keeps its ✓ all evening;
+  // not prayed: orange; after 3 at night it is the new day's Fajr, still to come
+  const lateFajr = [H("fajr", T.asr + 60 * 60000)].concat(["dhuhr", "asr", "maghrib", "isha"].map((k) => H(k, T.isha + 60 * 60000)));
+  out.fajrPrayedLateEvening = at(T.isha + 3 * 3600000, lateFajr).split(" | ")[0];
+  out.fajrNotPrayedEvening = at(T.isha + 3 * 3600000, lateFajr.slice(1)).split(" | ")[0];
+  out.fajrAfter3am = at(local(2026, 11, 2, 3, 30), lateFajr).split(" | ")[0];
 
   // from the website, its month kept: its times are shown (here 3 min later than the app's, to see it)
   const realFetch = window.fetch;
