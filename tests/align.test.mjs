@@ -161,5 +161,24 @@ const upTo = (list, t) => list.filter((b) => b.s <= t).map((b) => ({ ...b, e: b.
     res.pairs.map((p) => slotName(p.j)).join(", "));
 }
 
+// ---- 4. (v44) the 2nd sujood before the middle tashahhud too shallow to see (12 Dec, Maghrib) ----
+{ // r1 whole; r2: takbeer raise, ruku, raise, sujood 1 (ends 35 s), sujood 2 UNSEEN, tashahhud, stand-up raise 48.6
+  const bows = [bow(11.3, 13.2), bow(15, 16.3), bow(18.6, 20.2), bow(29.8, 31.6), bow(33.7, 35)];
+  const raises = [{ t: s(10.8) }, { t: s(29.2) }, { t: s(32.3) }, { t: s(48.6) }];
+  const at = (t) => run(3, upTo(bows, s(t)), raises.filter((r) => r.t <= s(t)), s(t));
+  check("unseen 2nd sujood: 2 s after sujood 1 it is still the sitting", at(37).label === "الجلسة بين السجدتين r2", at(37).label);
+  const late = at(40.5);
+  check("unseen 2nd sujood: 5 s after sujood 1 it is the middle tashahhud", late.label === "التشهد الأوسط", late.label);
+  check("unseen 2nd sujood: its start is 5 s after sujood 1", late.tl.starts[late.tl.ptr] === s(40), String(late.tl.starts[late.tl.ptr]));
+  check("unseen 2nd sujood: the stand-up raise then starts rak'ah 3", at(49).label === "القراءة (الفاتحة والسورة) r3", at(49).label);
+  // a 2nd sujood seen after all (late) is still counted as the 2nd sujood
+  const b2 = [...bows, bow(41, 42.5)];
+  const r = run(3, upTo(b2, s(43)), raises.filter((x) => x.t <= s(43)), s(43));
+  check("late 2nd sujood: counted as sujood 2, then the tashahhud", r.label === "التشهد الأوسط" && r.res.pairs.at(-1).j === 5, r.label);
+  // not before a reading: rak'ah 1's sitting is left alone (no tashahhud follows it)
+  const r1 = run(3, [bow(11.3, 13.2), bow(15, 16.3)], [{ t: s(10.8) }], s(24));
+  check("rak'ah 1: a long sitting stays the sitting", r1.label === "الجلسة بين السجدتين r1", r1.label);
+}
+
 console.log(failed ? `\n${failed} FAILED` : "\nall passed");
 process.exit(failed ? 1 : 0);

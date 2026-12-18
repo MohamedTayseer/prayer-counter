@@ -170,7 +170,7 @@ export function alignPrayer({ n, bows, raises = [], sits = [], mixed = false, st
 
 // Turns a match into the app's steps: which step is going on now, and when each step began.
 // Steps the camera missed get no time (they start where the next one starts) and show as "—".
-export function timeline({ steps, pairs, bows, raises = [], t0, now, armMs = 3000 }) {
+export function timeline({ steps, pairs, bows, raises = [], t0, now, armMs = 3000, jalsaMs = 5000 }) {
   const nearIdx = steps.map((s, i) => (s.pose === "near" ? i : -1)).filter((i) => i >= 0); // slot -> step
   const st = new Array(steps.length).fill(undefined);
   st[0] = t0;
@@ -199,6 +199,23 @@ export function timeline({ steps, pairs, bows, raises = [], t0, now, armMs = 300
     const inPause = raises.filter((r) => r.t > before && r.t < bows[a].s);
     if (inPause.length >= 2) { st[k] = inPause[inPause.length - 2].t; st[k + 1] = inPause[inPause.length - 1].t; }
   });
+  // (v44) sitting between the sujoods far too long, right before a tashahhud: the 2nd sujood was too
+  // shallow to see (12 Dec, Maghrib: the screen stayed on the sitting 13 s and the middle tashahhud
+  // was never told). His real sitting lasts 2-3 s (738 of them: never over 2.8 s), so after jalsaMs
+  // the tashahhud is shown (and told). A 2nd sujood seen after all is matched as usual.
+  const last = pairs[pairs.length - 1];
+  if (last && last.j % 3 === 1 && ptr === nearIdx[last.j] + 1) {
+    const b = bows[last.a], k = nearIdx[last.j];
+    const after = steps[k + 3];
+    const quiet = !bows.some((x) => !x.virtual && x.s > b.e);
+    if (after && after.tone && quiet && now - b.e >= jalsaMs) {
+      st[k + 2] = st[k + 3] = b.e + jalsaMs; ptr = k + 3;
+      if (after.mid) {
+        const up = raises.find((r) => r.t >= st[k + 3]);
+        if (up) { st[k + 4] = up.t; ptr = k + 4; }
+      }
+    }
+  }
   st.length = ptr + 1;
   for (let i = ptr - 1; i >= 0; i--) if (st[i] === undefined) st[i] = st[i + 1];
   return { ptr, starts: st };

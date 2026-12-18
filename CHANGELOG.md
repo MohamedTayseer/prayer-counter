@@ -4,6 +4,14 @@ Each version is saved in git with a name (v1, v2, ...). To go back to an earlier
 version, ask for it by name, for example "go back to v4". The app shows its
 version number at the bottom of the start screen.
 
+## v44 — the middle tashahhud is told even when the second sujood is not seen
+- When the second sujood right before a tashahhud was too shallow for the
+  camera to see, the screen stayed on "the sitting between the two sujoods"
+  until the next rak'ah, and the middle tashahhud was never told. The sitting
+  between the sujoods lasts only 2-3 seconds, so after 5 seconds with no
+  sujood the app now moves on to the tashahhud and tells it. A second sujood
+  seen later is still counted as usual.
+
 ## v43 — Fajr keeps its ✓, and no words when a prayer starts
 - On the start screen, Fajr switched to the next day's Fajr once Isha's time
   came, so a Fajr prayed that day lost its "✓ صلّيتها" in the evening. Now

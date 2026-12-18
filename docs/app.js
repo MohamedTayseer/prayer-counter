@@ -20,13 +20,13 @@
 // person really sits down. A small face with the whole body in the picture = the body tool.
 
 // Version of this app (shown on the start screen; see CHANGELOG.md).
-const APP_VERSION = 43;
+const APP_VERSION = 44;
 
-import { buildSteps, alignPrayer, timeline, COST } from "./align.js?v=69";
-import { prayerTimes } from "./prayertimes.js?v=69";
-import { DAY_FROM_H, prayerDays, dayKey, keyDay, shiftDay, daysBack } from "./qada.js?v=69";
-import { qiblaBearing, facing, turnBy } from "./qibla.js?v=69";
-import { dbxConnected, dbxWaiting, dbxConnectUrl, dbxFinishConnect, dbxDisconnect, dbxQueue, dbxFlush, dbxReturn } from "./dropbox.js?v=69";
+import { buildSteps, alignPrayer, timeline, COST } from "./align.js?v=70";
+import { prayerTimes } from "./prayertimes.js?v=70";
+import { DAY_FROM_H, prayerDays, dayKey, keyDay, shiftDay, daysBack } from "./qada.js?v=70";
+import { qiblaBearing, facing, turnBy } from "./qibla.js?v=70";
+import { dbxConnected, dbxWaiting, dbxConnectUrl, dbxFinishConnect, dbxDisconnect, dbxQueue, dbxFlush, dbxReturn } from "./dropbox.js?v=70";
 
 const MP_VERSION = "0.10.14";
 const MP_BUNDLE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/vision_bundle.mjs`;
